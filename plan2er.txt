@@ -1,62 +1,354 @@
-PS C:\WINDOWS\system32>
-PS C:\WINDOWS\system32> # CSV出力先
-PS C:\WINDOWS\system32> $CsvPath = "C:\Temp\E3_NoSharePoint.csv"
-PS C:\WINDOWS\system32>
-PS C:\WINDOWS\system32> New-Item -ItemType Directory -Path "C:\Temp" -Force |
->>     Out-Null
-PS C:\WINDOWS\system32>
-PS C:\WINDOWS\system32> # Microsoft 365 E3 のSKU
-PS C:\WINDOWS\system32> $E3Sku = Get-MgSubscribedSku |
->>     Where-Object { $_.SkuPartNumber -eq "SPE_E3" }
-PS C:\WINDOWS\system32>
-PS C:\WINDOWS\system32> if (-not $E3Sku) {
->>     throw "Microsoft 365 E3が見つかりません"
->> }
-PS C:\WINDOWS\system32>
-PS C:\WINDOWS\system32> # E3が付与されているユーザーを取得
-PS C:\WINDOWS\system32> $Users = Get-MgUser -All `
->>     -Property "Id,DisplayName,UserPrincipalName,AssignedLicenses" |
->>     Where-Object {
->>         $_.AssignedLicenses.SkuId -contains $E3Sku.SkuId
->>     }
-PS C:\WINDOWS\system32>
-PS C:\WINDOWS\system32> # SharePoint Plan 2 が無効なユーザーを抽出
-PS C:\WINDOWS\system32> $Result = foreach ($User in $Users) {
->>
->>     $Licenses = Get-MgUserLicenseDetail -UserId $User.Id
->>
->>     $E3License = $Licenses |
->>         Where-Object { $_.SkuId -eq $E3Sku.SkuId }
->>
->>     $SPPlan = $E3License.ServicePlans |
->>         Where-Object {
->>             $_.ServicePlanName -eq "SHAREPOINTENTERPRISE"
->>         }
->>
->>     if (-not $SPPlan -or
->>         $SPPlan.ProvisioningStatus -eq "Disabled") {
->>
->>         [PSCustomObject]@{
->>             DisplayName       = $User.DisplayName
->>             UserPrincipalName = $User.UserPrincipalName
->>             SharePointStatus  = if ($SPPlan) {
->>                 $SPPlan.ProvisioningStatus
->>             } else {
->>                 "NotAssigned"
->>             }
->>         }
->>     }
->> }
-PS C:\WINDOWS\system32>
-PS C:\WINDOWS\system32> # CSV出力
-PS C:\WINDOWS\system32> $Result | Export-Csv `
->>     -Path $CsvPath `
->>     -NoTypeInformation `
->>     -Encoding UTF8
-Export-Csv : 引数が null であるため、パラメーター 'InputObject' にバインドできません。
-発生場所 行:1 文字:11
-+ $Result | Export-Csv `
-+           ~~~~~~~~~~~~
-    + CategoryInfo          : InvalidData: (:) [Export-Csv]、ParameterBindingValidationException
-    + FullyQualifiedErrorId : ParameterArgumentValidationErrorNullNotAllowed,Microsoft.PowerShell.Commands.ExportCsvCo
-   mmand
+以下のPowerShellスクリプトを、実際のOracle DB定義と実行結果に合わせて修正し、PowerShell 5.1でそのまま実行できる完全版として再提示してください。
+
+以前あなたが作成したスクリプトですが、仕様書上の論理定義と実DBの物理列に差異があり、現在のままでは -ValidateSchemaOnly で停止する可能性があります。
+
+重要事項：
+・部分修正や差分だけではなく、先頭から末尾までの完成版PS1を提示すること
+・既存の安全設計は維持すること
+・存在しない列や未確認の列を推測で使用しないこと
+・実DBで確認済みの列を最優先すること
+・PowerShell 5.1と32-bit Oracle ODBCで動作すること
+・Oracle DBはSELECTのみとし、更新処理を行わないこと
+・ODBCのSQLパラメーターは位置パラメーター「?」を使用すること
+・Command、DataAdapter、DataReaderは必ずDisposeすること
+・OracleのIN句1000件制限を避けること
+・同じSQLを部品単位で数千回発行しないこと
+・ORA-01000、ORA-01795、OutOfMemoryExceptionを回避すること
+・StrictModeで未初期化変数が発生しないこと
+・CSVは一時ファイルへ出力後、正常終了時だけ置換すること
+・入力CSVはA～Eの最大5車型に対応させること
+・SelfTestとValidateSchemaOnlyを維持すること
+
+【実行環境】
+PowerShell 5.1 Desktop
+32-bit PowerShell：
+C:\Windows\SysWOW64\WindowsPowerShell\v1.0\powershell.exe
+
+Oracle接続：
+ODBC DSN = JB01_IBNET
+Schema = EXPLANNER
+
+【実DBで確認済みの列】
+
+1. EPL_ECS_FILE
+
+IF_SEQ_NO
+ECS_NUM
+BOOK
+YEAR
+TYPE_CD
+UPC_CD
+FNA_CD
+PART_NUM
+QTY
+CONDITION
+UPD_KBN
+DRAW_TYP
+CUBIC_FLG
+DRAW_NUM
+PART_IDENT
+PART_TYPE
+FA_USAGE_KBN
+USR_SPLY_KBN
+FNA_NAME
+HAND
+KD_KBN
+SFTY_PUBHZD
+ENGINEER
+ITEM_NOTE
+OPTIONAL_NOTE
+COMPATIBLE
+EFF_POINT
+STOCK_DISPO
+REASON
+EPL_COMMENT
+DEL_KBN
+KZGD_KBN
+CSTM_MARK
+DAT_CRE_DATE
+EFF_PHASE_IN_DATE
+SEP_TYP
+STATUS
+CRE_DATE
+CRE_CD
+UPD_DATE
+UPD_CD
+
+重要：
+・EPL_ECS_FILEにはPARENT_DRAW_NUMは存在しない
+・現在の候補はDRAW_NUMだが、DRAW_NUMとPART_NUMが同値になるデータもある
+・DRAW_NUMをPARENT_DRAW_NUMとして扱ってよいかは未確定
+・勝手に確定扱いしないこと
+
+2. M_FA_INFO
+
+PARENT_DRAW_NUM
+PART_NUM
+PROCESSING
+KD_KBN
+EFF_PHASE_IN_DATE
+ACQUIRE_KBN
+OUTSIDE_TYP
+USE_GRP
+DISCHARGE
+CARRY_POINT
+RECEIVING_POINT
+REMARK
+FA_USAGE_KBN
+CHANGE_ORDER_KBN
+STATUS
+CRE_DATE
+CRE_CD
+UPD_DATE
+UPD_CD
+
+重要：
+・以下の列は実表には存在しない
+  BOOK
+  YEAR
+  TYPE_CD
+  UPC_CD
+  FNA_CD
+  VEND_CD
+  HOPE_VEND_CD
+・仕様書やBox AIの解析にこれらが出ていても、M_FA_INFOの実表列として使用しないこと
+・M_FA_INFOは約8,044,583件
+・PART_NUMだけで部分取得しても約1,746,000件になった
+・全件ロードは禁止
+・PowerShell側で174万件を何度もWhere-Object検索する実装は禁止
+・可能ならOracle SQL側で有効日以前の最新行に絞ること
+・ただし、PARENT_DRAW_NUMとの正しい結合関係が未確定なら、その点をコードコメントと検証結果に明示すること
+
+3. M_MASS
+
+PART_NUM
+MASS
+CRE_DATE
+CRE_CD
+UPD_DATE
+UPD_CD
+
+件数：約3,622件
+全件ロード可
+
+4. M_E_UNIT_COST
+
+これまで実行できた列：
+PART_NUM
+E_COST
+TNT_GROUP_CD
+SEQ_NO
+
+件数：約3,704件
+
+重要：
+・現在の実DBではPRICE_INPUT_DATEの存在が未確認
+・PRICE_INPUT_DATEを必須列として扱わないこと
+・EFF_PHASE_IN_DATEやSEQ_NOをPRICE_INPUT_DATEへ勝手に読み替えないこと
+・列が存在しない場合の代替選定ルールを推測しないこと
+・必要ならEコストの選定方法を「未確定」として検証用列を出すこと
+
+5. M_PART_UNIT_COST
+
+これまで実行できた列：
+PART_NUM
+PROCESSING
+ACQUIRE_KBN
+EFF_PHASE_IN_DATE
+UNIT_COST
+VEND_CD
+HOPE_VEND_CD
+REASON_CD
+
+件数：約1,665,817件
+
+重要：
+・これまで実データでは次のキーで取得できている
+  PART_NUM
+  PROCESSING
+  ACQUIRE_KBN
+・同じキーでEFF_PHASE_IN_DATEが複数存在する
+・例：
+  PART_NUM = 4631063940
+  PROCESSING = 0
+  ACQUIRE_KBN = 120
+  2026/10/17 → UNIT_COST 63.29、VEND_CD 1719、REASON_CD 02
+・実際のExcel比較表でもこの部品の購入単価は63.29
+・PRICE_INPUT_DATE、PROTO_KBN、PROV_KBN、PRICE_DEC_NOは実DBで未確認
+・これらを必須列にしてスキーマ検証を失敗させないこと
+・仕様書では「価格基準日以前の最新単価」とされているが、実表ではEFF_PHASE_IN_DATEが確認できている
+・InPriceDate以前の最新行を選ぶ場合、使用する物理日付列を設定可能にするか、実列検証結果に応じて安全に停止すること
+・VEND_CDを得る前にPART_NUM|VEND_CDで検索する循環ロジックを作らないこと
+・実データ取得可能なPART_NUM|PROCESSING|ACQUIRE_KBNによる選定をフォールバックとして用意すること
+・どの選定方式を使ったかDetail CSVに出力すること
+
+6. M_PART
+
+確認済み列：
+PART_NUM
+PROCESSING
+ACQUIRE_KBN
+PART_NAME
+
+7. M_UNIT_COST_REASON
+
+確認済み列：
+REASON_CD
+REASON
+
+8. CHANGE_ORDER_FILE
+
+これまで実行できた列：
+EPL_PART_NUM
+SEQ_NO
+IBUS_PART_NUM
+PROCESSING
+QTY
+ACQUIRE_KBN
+
+重要：
+・BOOK、YEAR、TYPE_CD、GROUP_IDX、CHG_QTYの存在は未確認
+・CHG_QTYはQTY候補だが、意味が同じかを明示すること
+・存在しないGROUP_IDXを必須にして停止しないこと
+・GROUP_IDXがない場合の処理は明確に定義し、推測でグループ化しないこと
+
+9. T_RLSD_PUCH_ODR
+
+これまで実行できた列：
+ITEM_CD
+ACPT_CMPLT_DATE
+
+重要：
+・PART_NUM列は未確認
+・過去の実装では
+  SUBSTR(ITEM_CD,1,LENGTH(ITEM_CD)-4)
+  を部品番号として使用したが、テーブル全走査となりORA-01013が発生した
+・全件ロードや関数付き列条件による巨大テーブル走査は禁止
+・ITEM_CD末尾4桁除去の仕様が未確定なら、最終入庫日は未取得として空欄にし、警告を出すこと
+・推測でITEM_CDをPART_NUM扱いしないこと
+
+【現在までに発生した主な問題】
+
+・ORA-01795：IN句が1000件超過
+・ORA-01013：T_RLSD_PUCH_ODRのSUBSTR条件が重くキャンセル
+・ORA-01000：Command/DataAdapter/DataReaderの未解放
+・OutOfMemoryException：M_FA_INFO等の全件または大量ロード
+・DataTableがPowerShellで展開され、Rows.Countが0に見えた
+  → return ,$table が必要
+・CSVループ内で174万件をWhere-Object検索し、非常に遅くなった
+・HashFAとHashPUnitのキー形式が途中で不一致になり、単価関連が全空欄になった
+・VEND_CDを取得する前にPART_NUM|VEND_CDでHashPUnit検索し、循環参照になった
+・固定デバッグキーが存在しない状態でGetType()を実行し、NULL例外になった
+
+【必須の出力項目】
+
+REC_NO
+担当グループ
+UPC_CD
+FNA_CD
+
+A～Eの各車型について：
+
+区分
+親図番号
+部品番号
+部品名称
+ECSNO
+取得区分
+V/C
+希望V/C
+切替日
+Eコスト
+購入単価
+試作区分
+暫定区分
+価格変更理由
+価格決定決裁書No
+工場取扱テーブル
+最終入庫日（払い出しデータ）
+質量(KG)
+EPL_QTY
+手配変更QTY
+1台当りの金額(Eコスト)
+1台当りの金額(購入単価)
+工場情報
+
+【必須のDetail CSV列】
+
+REC_NO
+Car
+WorkOrder
+BOOK
+YEAR
+TYPE_CD
+UPC_CD
+FNA_CD
+PARENT_DRAW_NUM
+EPL_PART_NUM
+PART_NUM
+PROCESSING
+ACQUIRE_KBN
+VEND_CD
+HOPE_VEND_CD
+LOOKUP_VEND_CD
+単価選定キー
+単価選定方式
+EPL_USE_DATE
+FA_EFF_PHASE_IN_DATE
+E_COST_DATE
+P_UNIT_COST_DATE
+REASON_CD
+EPL_QTY
+CHG_QTY
+E_COST
+P_UNIT_COST
+Match
+警告内容
+
+【修正方針】
+
+1. 最初に実DBスキーマを検証する
+2. 単なる別名だけColumnMapで解決する
+3. 意味が異なる列は自動変換しない
+4. 実在しない列があっても、その項目が任意出力なら空欄＋警告で続行する
+5. 結合・数量計算に必須の列がない場合のみ安全に停止する
+6. M_FA_INFOの実DB列にはVEND_CDおよびHOPE_VEND_CDがないため、これらをM_FA_INFOから取得するコードを除去する
+7. V/C、希望V/C、購入単価、理由は、実在するM_PART_UNIT_COST列から取得可能なロジックを組む
+8. M_PART_UNIT_COSTの主検索は、現時点で実データ確認済みの
+   PART_NUM|PROCESSING|ACQUIRE_KBN
+   を使う
+9. 同じキーの中から、基準日以前で最新のEFF_PHASE_IN_DATEを選ぶ
+10. InPriceDateを基準日に使うが、実列がEFF_PHASE_IN_DATEであることをDetail CSVに明示する
+11. 購入単価レコードからVEND_CD、HOPE_VEND_CD、UNIT_COST、REASON_CDを同時に取得する
+12. M_UNIT_COST_REASON.REASON_CDからREASONを取得する
+13. 対応レコードがない場合は、0ではなく空欄を出力する
+14. 単価0と単価未登録を区別する
+15. A～E横持ちとSelfTestを維持する
+16. SelfTestには次を追加する
+   ・PART_NUM|PROCESSING|ACQUIRE_KBNの最新有効行選択
+   ・単価0と未登録の区別
+   ・REASON_CDから理由名称
+   ・VEND_CDとHOPE_VEND_CD
+   ・基準日より未来の単価を除外
+   ・同一最新日が複数ある場合は安全に停止
+17. ValidateSchemaOnlyは、必須列と任意列を区別して表示する
+18. 実行前に実際に発行するSQLの一覧と使用列を表示できる `-ShowPlan` を追加する
+
+【最終回答形式】
+
+次の順番で回答してください。
+
+1. 現在コードの問題点一覧
+2. 修正方針
+3. 変更した関数一覧
+4. PowerShell 5.1対応の完成版PS1全文
+5. ColumnMap.jsonの例
+6. WO_List.csvの例
+7. SelfTestの実行方法
+8. ValidateSchemaOnlyの実行方法
+9. ShowPlanの実行方法
+10. 本番実行例
+11. 想定されるエラーと確認方法
+
+省略記号、「以下同様」、部分パッチは禁止です。
+コード全文を提示してください。
