@@ -1,0 +1,300 @@
+追加調査により、現行パッケージの工場情報・購入単価ロジックが確定しました。
+
+以前作成したPowerShellスクリプトを、以下の実コードどおりに修正してください。
+
+部分修正ではなく、PowerShell 5.1で実行可能な完成版PS1全文を提示してください。
+
+【1. EPLの親図番号生成】
+
+EPL_ECS_FILE.DRAW_NUMは使用しません。
+
+F_SET_EPL_FILEでは、EPLを順に処理し、
+
+PART_TYPE <> '0'
+
+のレコードが現れた時点で、
+
+vParentDrawNum = PART_NUM
+
+とします。
+
+後続のPART_TYPE='0'行は、次のPART_TYPE<>'0'行が現れるまで同じ親図番号を引き継ぎます。
+
+HIKAKU_TMP_FILE相当のメモリ行には次を設定してください。
+
+FA_PARENT_DRAW_NUM = vParentDrawNum
+FA_PART_NUM        = EPLのPART_NUM
+
+EPLの順序を勝手にPART_NUM順へ変更しないこと。
+IF_SEQ_NOを取得し、現行の処理順を検証できるDetail列を出すこと。
+
+【2. M_FA_INFOの検索条件】
+
+M_FA_INFOとの結合：
+
+FA_PARENT_DRAW_NUM = M_FA_INFO.PARENT_DRAW_NUM
+PART_NUM           = M_FA_INFO.PART_NUM
+
+固定条件：
+
+M_FA_INFO.PROCESSING = 0
+M_FA_INFO.KD_KBN     = '0'
+
+最大日付の集約単位：
+
+PARENT_DRAW_NUM
+PART_NUM
+ACQUIRE_KBN
+
+採用日：
+
+MAX(EFF_PHASE_IN_DATE)
+
+重要：
+現行のF_SET_FA_INFOのカーソルでは、
+EFF_PHASE_IN_DATE <= InSwitchDate
+という条件を使用していません。
+
+現行再現モードではM_FA_INFOをInSwitchDateで制限しないこと。
+
+仕様準拠モードを別途設ける場合だけ、
+EFF_PHASE_IN_DATE <= InSwitchDate
+を選択可能にし、現行再現モードとは明確に分離すること。
+
+【3. M_FA_INFOの出力項目】
+
+選択した工場情報から次を設定する。
+
+FA_PROCESSING
+FA_KD_KBN
+FA_EFF_PHASE_IN_DATE
+FA_ACQUIRE_KBN
+FA_USAGE_KBN
+
+【4. 親図番号と部品番号が同じ場合】
+
+PARENT_DRAW_NUM = PART_NUM の場合は特別処理を実装する。
+
+同じFA_PARENT_DRAW_NUM、PART_NUMでPART_TYPE='0'の行がある場合：
+
+・PART_TYPE='0'へ工場情報一式を設定
+・PART_TYPE<>'0'へFA_EFF_PHASE_IN_DATEだけを設定
+
+PART_TYPE='0'の行がない場合：
+
+・PART_TYPE<>'0'へ工場情報一式を設定
+
+PARENT_DRAW_NUM <> PART_NUMの場合：
+
+・該当行へ工場情報一式を設定
+
+【5. ACQUIRE_KBNが複数ある場合】
+
+現行SQLは、
+
+PARENT_DRAW_NUM
+PART_NUM
+ACQUIRE_KBN
+
+ごとにMAX(EFF_PHASE_IN_DATE)を返し、ORDER BYがありません。
+
+同一親図・部品に複数ACQUIRE_KBNがある場合は、勝手に先頭を選択しないこと。
+
+Detail CSVへ全候補を出力し、次を記録すること。
+
+FA_CANDIDATE_COUNT
+FA_CANDIDATE_ACQUIRE_KBNS
+FA_SELECTION_STATUS
+FA_SELECTION_WARNING
+
+厳密モードでは複数候補時に停止できるようにすること。
+
+【6. 購入単価の検索キー】
+
+通常EPL部品：
+
+PART_NUM
+FA_PROCESSING
+FA_ACQUIRE_KBN
+PART_ORDER_TYP = '1'
+
+手配変更後部品：
+
+IBUS_PART_NUM
+CHANGE_ORDER側PROCESSING
+CHANGE_ORDER側ACQUIRE_KBN
+PART_ORDER_TYP = '1'
+
+VEND_CDを検索キーに使用しないこと。
+
+【7. 価格基準日】
+
+画面入力InPriceDateを各行のPRICE_INPUT_DATEとして保持する。
+
+M_PART_UNIT_COSTの選定条件：
+
+EFF_PHASE_IN_DATE <= PRICE_INPUT_DATE
+
+PRICE_INPUT_DATEがNULLなら、
+
+TO_DATE('9999/12/31')
+
+相当を使用する。
+
+その中の最大EFF_PHASE_IN_DATEを採用する。
+
+M_PART_UNIT_COST.PRICE_INPUT_DATEという物理列を要求しないこと。
+
+【8. 購入単価行から取得する項目】
+
+選択した同一M_PART_UNIT_COST行から次を取得する。
+
+VEND_CD
+HOPE_VEND_CD
+UNIT_COST
+REASON_CD
+
+VEND_CDとHOPE_VEND_CDは4桁ゼロ埋めする。
+
+理由名称：
+
+M_PART_UNIT_COST.REASON_CD
+=
+M_UNIT_COST_REASON.REASON_CD
+
+M_UNIT_COST_REASON.REASONを価格変更理由として出力する。
+
+【9. 試作・暫定区分】
+
+T_PROTO_PROV_PARTから取得する。
+
+結合キー：
+
+PART_NUM
+PROCESSING
+ACQUIRE_KBN
+PART_ORDER_TYP
+EFF_PHASE_IN_DATE
+
+取得列：
+
+PROTO_KBN
+PROV_KBN
+
+T_PROTO_PROV_PARTに該当なしなら空欄。
+
+【10. 単価0と未登録】
+
+UNIT_COST=0は0を出力する。
+
+該当する単価レコードが存在しない場合は空欄を出力する。
+
+【11. EPL抽出】
+
+標準車型・切替日指定・工場切替日モードでは、
+
+BOOK
+YEAR
+TYPE_CD
+UPC_CD
+FNA_CD
+PART_NUM
+
+ごとに、
+
+EFF_PHASE_IN_DATE <= InSwitchDate
+
+の最大EFF_PHASE_IN_DATEを採用する。
+
+対象はUPD_KBN='A'または'C'。
+
+削除行UPD_KBN='D'の除外処理をF_SET_EPL_FILEの原文どおり実装すること。
+
+IF_SEQ_NOによる同日重複判定も維持すること。
+
+【12. スキーマ定義】
+
+M_FA_INFOの実列：
+
+PARENT_DRAW_NUM
+PART_NUM
+PROCESSING
+KD_KBN
+EFF_PHASE_IN_DATE
+ACQUIRE_KBN
+FA_USAGE_KBN
+CHANGE_ORDER_KBN
+STATUS
+
+M_PART_UNIT_COSTの必須列：
+
+PART_NUM
+PROCESSING
+ACQUIRE_KBN
+PART_ORDER_TYP
+EFF_PHASE_IN_DATE
+VEND_CD
+HOPE_VEND_CD
+UNIT_COST
+REASON_CD
+
+T_PROTO_PROV_PARTの必須列：
+
+PART_NUM
+PROCESSING
+ACQUIRE_KBN
+PART_ORDER_TYP
+EFF_PHASE_IN_DATE
+PROTO_KBN
+PROV_KBN
+
+PRICE_INPUT_DATEをM_PART_UNIT_COSTの必須列にしないこと。
+
+【13. 維持するもの】
+
+PowerShell 5.1対応
+32-bit Oracle ODBC対応
+SELECTのみ
+ODBC位置パラメーター
+IN句500件分割
+Command/DataAdapter/DataReaderのDispose
+SelfTest
+ValidateSchemaOnly
+ShowPlan
+A～E横持ち
+安全な一時CSV出力
+ORA-01000対策
+ORA-01795対策
+大量Where-Object検索禁止
+
+【14. SelfTest追加】
+
+次をテストすること。
+
+PART_TYPEによる親図番号引継ぎ
+PROCESSING=0、KD_KBN=0だけを工場情報候補にする
+ACQUIRE_KBNごとの最新EFF_PHASE_IN_DATE
+親図番号=部品番号の場合のPART_TYPE分岐
+価格基準日以前の最新購入単価
+PART_ORDER_TYP=1の限定
+VEND_CD・HOPE_VEND_CDの4桁ゼロ埋め
+M_UNIT_COST_REASONの理由名称
+T_PROTO_PROV_PARTの試作・暫定区分
+単価0と未登録の区別
+手配変更後品番の単価検索
+
+【回答形式】
+
+1. 確定した現行ロジック
+2. 修正した関数一覧
+3. 完成版PS1全文
+4. ColumnMap.json
+5. WO_List.csv
+6. SelfTest実行例
+7. ValidateSchemaOnly実行例
+8. ShowPlan実行例
+9. 本番実行例
+10. 出力確認方法
+11. 想定エラーと切り分け方法
+
+省略記号、「以下同様」、部分パッチは禁止。
