@@ -1,227 +1,72 @@
-追加調査が完了しました。
-
-Box内の現行本番老代採取版である次のファイルを確認しました。
-
-ファイル名：
+追加で、現行本番老代採取版
 PKG_STANDARD_COST.SQL
+に含まれるF_SET_EPL_FILE全文を提示します。
 
-BoxファイルID：
-1805258406914
+今回はFUNCTION F_SET_EPL_FILEの宣言から
+END F_SET_EPL_FILE;まで、省略なしで取得しました。
 
-更新日時：
-2025-02-05T08:52:16Z
+この原文を最優先の根拠として、PowerShellのEPL抽出と
+FA_PARENT_DRAW_NUM生成を修正してください。
 
-このファイルには、PACKAGE仕様部とPACKAGE BODY本体の両方が含まれています。
+【重要な実装条件】
 
-また、2017年納品版のPKG_STANDARD_COST.SQLとも比較し、
-F_SET_FA_INFOの内部実装は1文字の差分もないことが確認されています。
+1. EPL_ECS_FILE.DRAW_NUMは親図番号生成に使用しないこと。
 
-今回追加する情報には次が含まれています。
+2. FA_PARENT_DRAW_NUMは原文どおり、逐次処理で生成すること。
 
-1. パッケージ仕様部の共通定数
-2. パッケージ本体の共通定数・変数
-3. F_SET_FA_INFOのFUNCTION宣言からEND F_SET_FA_INFO;までの全文
-4. CurFAInfoH全文
-5. CurFAInfoT全文
-6. HIKAKU_TMP_FILE更新処理全文
-7. TAISHO_TMP_FILE更新処理全文
-8. HIKAKU_TMP_FILEのCREATE TABLE全文
-9. M_FA_INFOのCREATE TABLE全文
-10. F_SET_EPL_FILEにおけるFA_PARENT_DRAW_NUM設定処理
-11. 現行版と2017年版の比較結果
-
-以下の原文を最優先の根拠として、以前作成したPowerShellスクリプトを修正してください。
-
-【実装時の重要条件】
-
-・Box AIの説明文より、掲載されたPL/SQL原文とDDLを優先すること
-・現行本番老代採取版を基準とすること
-・推測で条件を追加しないこと
-・部分パッチではなく、PowerShell 5.1対応の完成版PS1全文を提示すること
-・Oracle DBはSELECTのみとし、HIKAKU_TMP_FILEへのINSERTやUPDATEは行わないこと
-・PL/SQLのワークテーブル更新を、PowerShell内のメモリ上の行データ更新として再現すること
-
-【確定した定数】
-
-C_PROCESS_KBN_HIKAKU = '0'
-C_PROCESS_KBN_TAISHO = '1'
-C_FLG_STANDARD       = '0'
-C_FLG_CUSTOMIZE      = '1'
-
-C_PRC_F_ADD_PS       = '01'
-C_PRC_RLSD_PUCH_ODR  = '02'
-C_PRC_PUCH_ODR_RH    = '03'
-C_PRC_EPL_FILE       = '04'
-C_PRC_CHANGE_ODR     = '05'
-
-【M_FA_INFOの確定ロジック】
-
-比較表ではHIKAKU_TMP_FILE相当のメモリ行とM_FA_INFOを次で対応させる。
-
-メモリ行.FA_PARENT_DRAW_NUM
-=
-M_FA_INFO.PARENT_DRAW_NUM
-
-メモリ行.PART_NUM
-=
-M_FA_INFO.PART_NUM
-
-M_FA_INFO側の固定条件：
-
-PROCESSING = 0
-KD_KBN = '0'
-
-集約単位：
-
-PARENT_DRAW_NUM
-PART_NUM
-ACQUIRE_KBN
-
-採用日：
-
-MAX(EFF_PHASE_IN_DATE)
-
-重要：
-F_SET_FA_INFOではInSwitchDateを引数として受け取っていますが、
-CurFAInfoHとCurFAInfoTでは一切使用されていません。
-
-したがって現行再現モードでは、
-
-M_FA_INFO.EFF_PHASE_IN_DATE <= InSwitchDate
-
-という条件を追加しないこと。
-
-【外側INF結合に関する注意】
-
-原文では、外側のM_FA_INFO INFとSUBを次で結合しています。
-
-INF.PARENT_DRAW_NUM   = SUB.PARENT_DRAW_NUM
-INF.PART_NUM          = SUB.PART_NUM
-INF.EFF_PHASE_IN_DATE = SUB.EFF_PHASE_IN_DATE
-INF.ACQUIRE_KBN       = SUB.ACQUIRE_KBN
-
-外側INFには、次の条件が再指定されていません。
-
-INF.PROCESSING = 0
-INF.KD_KBN = '0'
-
-そのため、同じ親図、部品、取得区分、適用日に、
-PROCESSINGまたはKD_KBNが異なる別行が存在すると、
-原文SQLはその別行も返す可能性があります。
-
-PowerShellでは、この挙動を勝手に修正しないこと。
-
-ただし安全のため、次をDetail CSVへ出力すること。
-
-FA_SUB_PROCESSING_FILTER = 0
-FA_SUB_KD_KBN_FILTER = 0
-FA_OUTER_MATCH_COUNT
-FA_OUTER_PROCESSING_VALUES
-FA_OUTER_KD_KBN_VALUES
-FA_SELECTION_WARNING
-
-外側結合で複数行になった場合は、
-厳密モードでは停止し、
-現行再現モードでは原文どおりの候補を記録すること。
-
-【複数ACQUIRE_KBN】
-
-CurFAInfoHにはORDER BYがありません。
-
-同一PARENT_DRAW_NUM、PART_NUMに複数ACQUIRE_KBNがある場合、
-同じワーク行が複数回更新されますが、
-最後に残るACQUIRE_KBNはSQL上保証されていません。
-
-PowerShellで任意の優先順位を作らないこと。
-
-複数候補の場合は次をDetail CSVへ出力すること。
-
-FA_CANDIDATE_COUNT
-FA_CANDIDATE_ACQUIRE_KBNS
-FA_CANDIDATE_DATES
-FA_SELECTION_STATUS
-FA_SELECTION_WARNING
-
-厳密モードでは停止すること。
-
-現行再現モードでも、
-PowerShellやハッシュテーブルの偶然の列挙順に依存して
-最終値を確定しないこと。
-「現行DBでも更新順が保証されていない」と警告すること。
-
-【PARENT_DRAW_NUM = PART_NUMの場合】
-
-PARENT_DRAW_NUM = PART_NUMで、
-同じ一時行キーにPART_TYPE='0'が存在する場合：
-
-・PART_TYPE<>'0'の親行にはFA_EFF_PHASE_IN_DATEだけを設定
-・PART_TYPE='0'の子行には以下を設定
-
-FA_PROCESSING
-FA_KD_KBN
-FA_EFF_PHASE_IN_DATE
-FA_ACQUIRE_KBN
-FA_USAGE_KBN
-
-PART_TYPE='0'が存在しない場合：
-
-・PART_TYPE<>'0'の親行に工場情報一式を設定
-
-PARENT_DRAW_NUM <> PART_NUMの場合：
-
-・PART_TYPEを条件にせず工場情報一式を設定
-
-【FA_PARENT_DRAW_NUM】
-
-F_SET_EPL_FILEの原文では、
-
-PART_TYPE <> '0'
-
-の行が現れたとき、
+PART_TYPE <> '0'の場合：
 
 vParentDrawNum = PART_NUM
 
-とします。
+PART_TYPE = '0'の場合：
 
-PART_TYPE='0'の行は、直前のvParentDrawNumを引き継ぎます。
+直前のvParentDrawNumを引き継ぐ。
 
-vParentDrawNumは関数開始時にNULLであり、
-UPC_CDやFNA_CDが変わっても初期化されません。
+3. vParentDrawNumはF_SET_EPL_FILE実行開始時にNULLとすること。
 
-EPLカーソルのORDER BYは、
+4. UPC_CDまたはFNA_CDが変化しても、
+vParentDrawNumをリセットしないこと。
 
-UPC_CD
-FNA_CD
+5. EPL取得順は原文どおり、
 
-のみです。
+ORDER BY UPC_CD, FNA_CD
 
-PART_NUMおよびIF_SEQ_NOはORDER BYにありません。
+とすること。
 
-この不定順序をPowerShellで勝手に補正しないこと。
-ただし、再現不能または結果が不定になるグループを検出し、
-Detail CSVへ警告を出すこと。
+PART_NUM、PART_TYPE、IF_SEQ_NOを
+推測でORDER BYへ追加しないこと。
 
-最低限、次を出力すること。
+6. 同一UPC_CD、FNA_CD内に複数行があり、
+親子順によってFA_PARENT_DRAW_NUMが変化する可能性がある場合は、
+結果を勝手に決定せずDetail CSVへ警告を出すこと。
 
-EPL_IF_SEQ_NO
-EPL_UPC_CD
-EPL_FNA_CD
-EPL_PART_NUM
-EPL_PART_TYPE
-DERIVED_FA_PARENT_DRAW_NUM
-PARENT_DERIVATION_STATUS
-PARENT_DERIVATION_WARNING
+7. InSwitchKbn='0'は工場切替日モードとし、
+EPL_ECS_FILE.EFF_PHASE_IN_DATEを使用すること。
 
-【物理列名】
+8. InSwitchKbn='1'はCESS切替日モードとし、
+EPL_ECS_FILE.DAT_CRE_DATEの日付部分を使用すること。
 
-HIKAKU_TMP_FILEの切替日列は、
-誤字に見えても物理列名は次である。
+9. 標準車型で切替日指定がある場合は、
+原文どおりUPD_KBN='A'または'C'を候補とし、
+削除行UPD_KBN='D'の存在判定、最小削除日判定、
+IF_SEQ_NOによる同日重複除外を再現すること。
 
-SWHICH_DATE
+10. IF_SEQ_NOはORDER BYには使用せず、
+原文どおり同一日付の後続C/D行存在判定にのみ使用すること。
 
-SWITCH_DATEへ勝手に変更しないこと。
+11. 標準車型で切替日指定がない場合の
+EFF_PHASE_IN_DATE NULL処理を原文どおり再現すること。
 
-【入力・ワーク行に必要な項目】
+NULLはNVLで9999/12/31相当として最大判定し、
+結果をNULLへ戻す。
+
+NULL有効日の削除行がある場合は登録しない。
+
+12. 受注車型では、原文どおりBOOK、YEAR、TYPE_CDで取得し、
+標準車型用の最大日付選択や削除判定を追加しないこと。
+
+13. HIKAKU_TMP_FILEへのINSERTは実行しないこと。
+PowerShell上のメモリ行へ次を設定すること。
 
 CRE_CD
 CAR_IDX
@@ -236,79 +81,30 @@ FNA_CD
 PART_NUM
 QTY
 PART_TYPE
-ECS_NUM
 USE_DATE
+ECS_NUM
 FA_PARENT_DRAW_NUM
 FA_PART_NUM
-FA_PROCESSING
-FA_KD_KBN
-FA_EFF_PHASE_IN_DATE
-FA_ACQUIRE_KBN
-FA_USAGE_KBN
 PRC_KBN
 
-【スキーマ検証】
+14. 物理列名SWHICH_DATEをSWITCH_DATEへ変更しないこと。
 
-M_FA_INFOの必須列：
+15. 例外を現行関数のように戻り値だけで隠さないこと。
+PowerShellではエラーログを出力し、対象車型とSQLを示して停止すること。
 
-PARENT_DRAW_NUM
-PART_NUM
-PROCESSING
-KD_KBN
-EFF_PHASE_IN_DATE
-ACQUIRE_KBN
-FA_USAGE_KBN
+16. SelfTestへ次を追加すること。
 
-M_FA_INFOには次の列は存在しない。
+・親行の後に子行が続く場合の親図引継ぎ
+・UPC/FNA変更時に親図をリセットしない
+・切替日指定ありの最新EPL選択
+・削除日が切替日以前の場合の除外
+・削除日が切替日より未来の場合の登録
+・同日C/D行のIF_SEQ_NO判定
+・NULL有効日の判定
+・CESS切替日のDAT_CRE_DATE判定
+・受注車型で最大日付選択をしない
+・曖昧な同一UPC/FNA内順序の警告
 
-BOOK
-YEAR
-TYPE_CD
-UPC_CD
-FNA_CD
-VEND_CD
-HOPE_VEND_CD
+以下がF_SET_EPL_FILEの全文です。
 
-これらをM_FA_INFOの必須列にしないこと。
-
-【維持する要件】
-
-・PowerShell 5.1
-・32-bit Oracle ODBC
-・SELECTのみ
-・ODBC位置パラメーター「?」
-・IN句は500件以下で分割
-・Command、DataAdapter、DataReaderを必ずDispose
-・M_FA_INFO全件ロード禁止
-・大量データへのWhere-Object繰り返し禁止
-・SelfTest
-・ValidateSchemaOnly
-・ShowPlan
-・A～E横持ち
-・一時CSVへ出力後、正常終了時のみ本番CSVへ置換
-・単価0と未登録を区別
-・Detail CSVへ選定根拠と警告を出力
-
-【回答手順】
-
-最初に次を回答してください。
-
-1. 今回の原文で不足情報が解消したか
-2. まだ不足している情報
-3. 以前の設計から変更する点
-4. F_SET_FA_INFOの再実装方針
-5. 不定順序への安全対策
-
-不足情報がなければ、そのまま次を提示してください。
-
-6. PowerShell 5.1対応の完成版PS1全文
-7. ColumnMap.json全文
-8. WO_List.csv例
-9. SelfTest実行方法
-10. ValidateSchemaOnly実行方法
-11. ShowPlan実行方法
-12. 本番実行方法
-
-省略記号、「以下同様」、部分パッチは禁止です。
-
-【以下にBox AIの調査結果全文を貼り付けます】
+【ここに今回取得した全文を貼る】
