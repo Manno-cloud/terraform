@@ -298,3 +298,172 @@ T_PROTO_PROV_PARTの試作・暫定区分
 11. 想定エラーと切り分け方法
 
 省略記号、「以下同様」、部分パッチは禁止。
+
+
+追加で、通常購入単価設定後の上書き処理が確定しました。
+
+以下を完成版PowerShellへ必ず実装してください。
+
+【単価処理の実行順】
+
+1. 通常購入単価
+   F_SET_PART_UNIT_COST相当
+
+2. 所内単価
+   F_SET_SHONAI_UNIT_COST相当
+
+3. シャーシ単価
+   F_SET_PART_UNIT_COST_CH相当
+
+後続処理で該当レコードが見つかった場合、先に設定した単価を上書きすること。
+
+【所内単価】
+
+対象条件：
+
+FA_ACQUIRE_KBN LIKE '_1_'
+
+PowerShellでは3文字コードの中央が1であるかを判定する。
+
+$AcquireKbn -match '^.1.$'
+
+取得元：
+
+M_PART_UNIT_COST_IN
+
+通常EPLの検索条件：
+
+PART_NUM
+ACQUIRE_KBN
+EFF_PHASE_IN_DATE <= PRICE_INPUT_DATE
+
+PROCESSINGはM_PART_UNIT_COST_INとの検索条件に使用しない。
+
+同条件の最大EFF_PHASE_IN_DATEを採用する。
+
+取得項目：
+
+INNER_PRO_COST
+REASON_CD
+
+理由名称：
+
+M_PART_UNIT_COST_IN.REASON_CD
+=
+M_UNIT_COST_REASON.REASON_CD
+
+上書きする出力：
+
+購入単価
+価格変更理由
+単価選定日
+単価選定元
+
+所内単価ではVEND_CDとHOPE_VEND_CDを上書きしないこと。
+通常購入単価で取得したV/Cを維持すること。
+
+手配変更後部品は次を使用する。
+
+IBUS_PART_NUM
+CHANGE_ORDER側ACQUIRE_KBN
+PRICE_INPUT_DATE以前の最新EFF_PHASE_IN_DATE
+
+【シャーシ単価】
+
+所内単価処理後に実行する。
+
+対象条件：
+
+VEND_CD = '0001'
+OR
+(VEND_CD IS NULL AND HOPE_VEND_CD = '0001')
+
+VEND_CDが0001以外の場合、
+HOPE_VEND_CDが0001でも対象にしない。
+
+取得元：
+
+M_PART_UNIT_COST_CH
+
+検索条件：
+
+PART_NUM
+PROCESSING
+EFF_PHASE_IN_DATE <= PRICE_INPUT_DATE
+
+ACQUIRE_KBNは検索条件に使用しない。
+
+同条件の最大EFF_PHASE_IN_DATEを採用する。
+
+取得項目：
+
+UNIT_COST
+
+シャーシ単価が見つかった場合：
+
+購入単価 = M_PART_UNIT_COST_CH.UNIT_COST
+価格変更理由 = 空欄
+購入単価の取得区分 = 空欄
+購入単価の発注区分 = 空欄
+単価選定元 = シャーシ単価
+
+VEND_CDとHOPE_VEND_CDは維持すること。
+
+【最終優先順位】
+
+シャーシ単価
+所内単価
+通常購入単価
+未登録
+
+後に実行した該当単価が前の単価を上書きする。
+
+【スキーマ定義へ追加】
+
+M_PART_UNIT_COST_IN：
+
+PART_NUM
+ACQUIRE_KBN
+EFF_PHASE_IN_DATE
+INNER_PRO_COST
+REASON_CD
+
+M_PART_UNIT_COST_CH：
+
+PART_NUM
+PROCESSING
+EFF_PHASE_IN_DATE
+UNIT_COST
+
+これらをValidateSchemaOnlyの対象に追加する。
+
+【Detail CSVへ追加】
+
+BASE_UNIT_COST
+BASE_REASON
+BASE_EFF_PHASE_IN_DATE
+
+SHONAI_APPLICABLE
+SHONAI_UNIT_COST
+SHONAI_REASON
+SHONAI_EFF_PHASE_IN_DATE
+
+CHASSIS_APPLICABLE
+CHASSIS_UNIT_COST
+CHASSIS_EFF_PHASE_IN_DATE
+
+FINAL_COST_SOURCE
+FINAL_UNIT_COST
+FINAL_REASON
+
+【SelfTestへ追加】
+
+1. 取得区分A10で所内単価が適用される
+2. 取得区分A20で所内単価が適用されない
+3. 確定V/C=0001でシャーシ単価が適用される
+4. 確定V/C空欄、希望V/C=0001で適用される
+5. 確定V/C=1234、希望V/C=0001では適用されない
+6. 通常単価→所内単価→シャーシ単価の順に上書きされる
+7. シャーシ単価適用時に価格変更理由が空欄になる
+8. 単価0と単価未登録を区別する
+9. 手配変更後品番でも同じ優先順位になる
